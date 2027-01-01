@@ -13,7 +13,9 @@ namespace BattDockLogi
         {
             IntPtr output = GetStdHandle(-11);
             if ((output == IntPtr.Zero || output == new IntPtr(-1)) && !AttachConsole(-1)) AllocConsole();
-            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            if (Console.IsOutputRedirected)
+                Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true });
+            else Console.OutputEncoding = System.Text.Encoding.UTF8;
             Console.WriteLine();
             bool diag = Environment.GetCommandLineArgs().Contains("--diag");
             Console.WriteLine(App.AppName + " " + App.VersionText + (diag ? " | diagnostics" : " | probe"));
