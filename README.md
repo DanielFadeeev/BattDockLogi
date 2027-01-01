@@ -6,7 +6,7 @@
 
 Заряд мыши, клавиатуры и гарнитуры прямо на панели задач Windows 11.
 
-[Установить](https://github.com/DanielFadeeev/BattDockLogi/releases/latest/download/BattDockLogi-Setup-2.0.0.exe) · [Скачать EXE](https://github.com/DanielFadeeev/BattDockLogi/releases/latest/download/BattDockLogi.exe) · [English](#english) · [Все версии](https://github.com/DanielFadeeev/BattDockLogi/releases)
+[Установить](https://github.com/DanielFadeeev/BattDockLogi/releases/latest/download/BattDockLogi-Setup-2.0.1.exe) · [Скачать EXE](https://github.com/DanielFadeeev/BattDockLogi/releases/latest/download/BattDockLogi.exe) · [English](#english) · [Все версии](https://github.com/DanielFadeeev/BattDockLogi/releases)
 
 </div>
 
