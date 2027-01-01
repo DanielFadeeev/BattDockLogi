@@ -22,8 +22,9 @@ namespace TaskbarLogiBattery
         readonly DeviceManager manager = new DeviceManager();
         readonly Flyout flyout = new Flyout();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        const string Releases = "https://github.com/DanielFadeeev/TaskbarLogiBattery/releases";
-        public static readonly string VersionText = "v" + typeof(App).Assembly.GetName().Version.ToString(3);
+        bool updating;
+        public string RestartPath { get; private set; }
+        public static readonly string VersionText = "v" + ManualUpdate.Current.ToString(3);
         readonly Timer timer = new Timer { Interval = 1000 };
         readonly DateTime started = DateTime.UtcNow;
         readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
@@ -501,8 +502,12 @@ namespace TaskbarLogiBattery
             var about = new ToolStripMenuItem(L.T("Updates", "Güncellemeler", "Обновления"));
             about.DropDownItems.Add(new ToolStripMenuItem(AppName + " " + VersionText) { Enabled = false });
             about.DropDownItems.Add(new ToolStripMenuItem(
+                updating ? L.T("Please wait…", "Lütfen bekleyin…", "Подождите…") :
+                L.T("Check for updates", "Güncellemeleri denetle", "Проверить обновления"),
+                null, (s, e) => CheckForUpdates()) { Enabled = !updating });
+            about.DropDownItems.Add(new ToolStripMenuItem(
                 L.T("View releases on GitHub", "GitHub sürümlerini aç", "Открыть выпуски на GitHub"),
-                null, (s, e) => Open(Releases)));
+                null, (s, e) => Open(ManualUpdate.Releases)));
             about.DropDownItems.Add(new ToolStripSeparator());
             about.DropDownItems.Add(Toggle(L.T("Diagnostic log", "Tanılama günlüğü", "Журнал диагностики"), settings.DebugLog, v => { settings.DebugLog = v; Log.Enabled = v; }));
             about.DropDownItems.Add(new ToolStripMenuItem(L.T("Open log file", "Günlük dosyasını aç", "Открыть файл журнала"), null, (s, e) => Open(Log.FilePath)) { Enabled = System.IO.File.Exists(Log.FilePath) });
@@ -527,6 +532,9 @@ namespace TaskbarLogiBattery
             menu.Items.Add(Toggle(L.T("Start with Windows", "Windows ile başlat", "Запускать вместе с Windows"), Autostart.IsEnabled(), v => Autostart.Set(v)));
             menu.Items.Add(new ToolStripMenuItem(L.T("Refresh now", "Şimdi yenile", "Обновить сейчас"), null, (s, e) => manager.RefreshNow()));
             menu.Items.Add(about);
+            menu.Items.Add(new ToolStripMenuItem(
+                L.T("About and license", "Hakkında ve lisans", "О программе и лицензия"),
+                null, (s, e) => ShowLicense()));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem(L.T("Exit", "Çıkış", "Выход"), null, (s, e) => Close()));
         }
@@ -630,6 +638,58 @@ namespace TaskbarLogiBattery
             {
                 if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true;
             };
+        }
+
+        static void ShowLicense()
+        {
+            using (var reader = new System.IO.StreamReader(typeof(App).Assembly.GetManifestResourceStream("LICENSE")))
+            {
+                string credit = L.T("Independent edition by DanielFadeeev. Based on the work of Batuhan Becel.",
+                    "DanielFadeeev bağımsız sürümü. Batuhan Becel'in çalışmasına dayanmaktadır.",
+                    "Независимая версия DanielFadeeev на основе проекта Batuhan Becel.");
+                MessageBox.Show(credit + "\r\n\r\n" + reader.ReadToEnd(), AppName + " " + VersionText);
+            }
+        }
+
+        async void CheckForUpdates()
+        {
+            if (updating) return;
+            updating = true;
+            try
+            {
+                ManualUpdate release = await System.Threading.Tasks.Task.Run(() => ManualUpdate.Check());
+                if (IsDisposed || Disposing) return;
+                if (release.Version <= ManualUpdate.Current)
+                {
+                    MessageBox.Show(L.T("You are up to date.", "Sürümünüz güncel.", "Установлена актуальная версия.") +
+                        " " + VersionText, AppName);
+                    return;
+                }
+
+                string prompt = L.T("Download and install {0} from {1}? The app will restart.",
+                    "{1} üzerinden {0} indirilip yüklensin mi? Uygulama yeniden başlayacak.",
+                    "Скачать и установить {0} из {1}? Программа перезапустится.");
+                if (MessageBox.Show(string.Format(prompt, "v" + release.Version.ToString(3), ManualUpdate.Releases),
+                    AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)
+                    != DialogResult.Yes || IsDisposed) return;
+
+                byte[] bytes = await System.Threading.Tasks.Task.Run(() => release.Download());
+                if (IsDisposed || Disposing) return;
+                string path = Application.ExecutablePath;
+                release.Install(bytes, path);
+                RestartPath = path;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                if (IsDisposed || Disposing) return;
+                Log.Write("Update: " + ex);
+                MessageBox.Show(L.T("Update failed. Check your connection and the release on GitHub.",
+                    "Güncelleme başarısız. Bağlantınızı ve GitHub sürümünü kontrol edin.",
+                    "Не удалось проверить или установить обновление. Проверьте подключение и выпуск на GitHub."),
+                    AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { updating = false; }
         }
 
         static void Open(string target)

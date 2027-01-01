@@ -20,6 +20,7 @@ namespace TaskbarLogiBattery
             Dev = args.Contains("--dev");
             if (Dev) Settings.Key = @"Software\TaskbarLogiBattery.Dev";
 
+            string restart;
             bool owned;
             using (var mutex = new Mutex(true, Dev ? "TaskbarLogiBattery_Dev" : "TaskbarLogiBattery_SingleInstance", out owned))
             {
@@ -35,8 +36,19 @@ namespace TaskbarLogiBattery
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new App());
+                var app = new App();
+                Application.Run(app);
+                restart = app.RestartPath;
                 mutex.ReleaseMutex();
+            }
+            if (restart != null)
+            {
+                try { System.Diagnostics.Process.Start(restart, Dev ? "--dev" : ""); }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    MessageBox.Show(L.T("Start the new version manually.", "Yeni sürümü elle başlatın.",
+                        "Запустите новую версию вручную.") + Environment.NewLine + restart, App.AppName);
+                }
             }
             return 0;
         }
