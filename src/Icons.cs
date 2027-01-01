@@ -6,7 +6,7 @@ using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // Colours and fonts shared by the tray icon, the flyout and the dialogs (Windows 11 Fluent values).
     static class Theme

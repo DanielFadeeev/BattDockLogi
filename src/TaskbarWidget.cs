@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // Device glyphs and battery percentages drawn right inside the taskbar, next to the tray
     // ("🎧 78%  ⌨ 99%  🖱 95%"). Same technique as TaskbarStatus: a layered child window of
@@ -51,7 +51,7 @@ namespace TaskbarLogiBattery
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            Text = "TaskbarLogiBattery.Widget";
+            Text = App.AppName + ".Widget";
             measureDc = CreateCompatibleDC(IntPtr.Zero);
         }
 

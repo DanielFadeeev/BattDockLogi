@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // Logitech's "Centurion" protocol, used by newer headsets (PRO X 2 LIGHTSPEED and friends) instead of HID++.
     // Frames are 64-byte reports with id 0x51 on the 0xFFA0 vendor collection:

@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
-using TaskbarLogiBattery;
+using BattDockLogi;
 
 class UpdateTests
 {
@@ -14,13 +14,14 @@ class UpdateTests
 
     static string Metadata(string tag, string hash, int size)
     {
-        return "{\"tag_name\":\"" + tag + "\",\"assets\":[{\"name\":\"TaskbarLogiBattery.exe\"," +
+        return "{\"tag_name\":\"" + tag + "\",\"assets\":[{\"name\":\"BattDockLogi.exe\"," +
             "\"browser_download_url\":\"" + ManualUpdate.Releases + "/download/" + tag +
-            "/TaskbarLogiBattery.exe\",\"size\":" + size + ",\"digest\":\"sha256:" + hash + "\"}]}";
+            "/BattDockLogi.exe\",\"size\":" + size + ",\"digest\":\"sha256:" + hash + "\"}]}";
     }
 
     static void Main(string[] args)
     {
+        BatteryTests.Run();
         string hash = new string('a', 64);
         string json = Metadata("v1.2.3", hash, 10);
         Reject(() => ManualUpdate.Parse(json.Replace("DanielFadeeev", "other")));

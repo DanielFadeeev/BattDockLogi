@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // A small Windows 11 style dialog asking for one line of text (used to rename a device).
     class InputBox : Form

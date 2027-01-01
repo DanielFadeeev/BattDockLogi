@@ -3,12 +3,13 @@ using System.Globalization;
 using System.Reflection;
 using Microsoft.Win32;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // User preferences, persisted under HKCU\Software\TaskbarLogiBattery (one value per public field:
     // bools and ints as DWORDs, strings as REG_SZ).
     class Settings
     {
+        // Keep the 1.x data key so upgrades preserve preferences and aliases.
         public static string Key = @"Software\TaskbarLogiBattery";
 
         public bool NotifyConnect = true;
@@ -18,6 +19,7 @@ namespace TaskbarLogiBattery
         public bool PerDeviceIcons = false;
         public bool ShowWidget = true;      // device glyphs and percentages inside the taskbar
         public bool ShowTrayIcon = false;   // the notification-area icon as well (always shown without the widget)
+        public bool BluetoothLE = false;
         public bool DebugLog = false;
 
         public int LowThreshold = 20;   // %
@@ -55,6 +57,24 @@ namespace TaskbarLogiBattery
             {
                 if (string.IsNullOrWhiteSpace(alias)) k.DeleteValue("Alias", false);
                 else k.SetValue("Alias", alias.Trim());
+            }
+        }
+
+        public static int Threshold(string id)
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Key + @"\Devices\" + id))
+            {
+                int value = k == null ? 0 : (k.GetValue("LowThreshold") as int? ?? 0);
+                return value >= 5 && value <= 100 ? value : 0;
+            }
+        }
+
+        public static void SetThreshold(string id, int percent)
+        {
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Key + @"\Devices\" + id))
+            {
+                if (percent == 0) k.DeleteValue("LowThreshold", false);
+                else k.SetValue("LowThreshold", percent, RegistryValueKind.DWord);
             }
         }
 

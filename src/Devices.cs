@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.Win32;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // Finds Logitech devices, keeps their battery and connection state current and reports changes.
     // All device I/O runs on one worker thread; HID reader threads only post work to it.
@@ -35,6 +35,54 @@ namespace TaskbarLogiBattery
             worker = new Thread(Run) { IsBackground = true, Name = "Device worker" };
         }
 
+        bool bluetooth, scanning;
+        int scanGeneration;
+        DateTime nextScan;
+        readonly HashSet<string> connectedBle = new HashSet<string>();
+
+        public void SetBluetooth(bool enabled)
+        {
+            Post(() =>
+            {
+                if (bluetooth == enabled) return;
+                bluetooth = enabled;
+                scanGeneration++;
+                nextScan = DateTime.MinValue;
+                connectedBle.Clear();
+                dirty = true;
+            });
+        }
+
+        void PollBluetooth(DateTime now)
+        {
+            if (!bluetooth || scanning || now < nextScan) return;
+            scanning = true;
+            int generation = scanGeneration;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                List<LogiDevice> found = BluetoothBattery.Scan();
+                Post(() =>
+                {
+                    scanning = false;
+                    if (generation != scanGeneration) return;
+                    nextScan = DateTime.UtcNow + PollInterval;
+                    connectedBle.Clear();
+                    foreach (LogiDevice device in found)
+                    {
+                        connectedBle.Add(device.Id);
+                        Record record;
+                        if (!records.TryGetValue(device.Id, out record))
+                            records[device.Id] = record = new Record();
+                        record.Device = device;
+                        record.Verified = true;
+                        record.OfflineSince = null;
+                        Remember(device);
+                    }
+                    dirty = true;
+                });
+            });
+        }
+
         public void Start() { worker.Start(); }
 
         // Device arrival/removal (WM_DEVICECHANGE); coalesced.
@@ -49,7 +97,7 @@ namespace TaskbarLogiBattery
             Post(() =>
             {
                 foreach (Source s in AllSources()) s.NextCheck = DateTime.UtcNow;
-                rescanAt = DateTime.UtcNow;
+                rescanAt = nextScan = DateTime.UtcNow;
             });
         }
 
@@ -69,7 +117,9 @@ namespace TaskbarLogiBattery
 
         void Post(Action a)
         {
-            if (!stopping) work.Add(a);
+            if (stopping) return;
+            try { work.Add(a); }
+            catch (InvalidOperationException) { if (!stopping) throw; }
         }
 
         // --- worker ---
@@ -77,11 +127,22 @@ namespace TaskbarLogiBattery
         class Record
         {
             public LogiDevice Device = new LogiDevice();
+            public readonly VoltageFilter Filter = new VoltageFilter();
             public DateTime? OfflineSince;    // all sources offline, waiting out the grace period
             public bool Verified;             // battery read at least once (in this or an earlier session)
         }
 
         void Run()
+        {
+            try { RunWorker(); }
+            finally
+            {
+                foreach (Endpoint endpoint in endpoints.Values) endpoint.Dispose();
+                work.Dispose();
+            }
+        }
+
+        void RunWorker()
         {
             LoadRemembered();
             Rescan();
@@ -103,6 +164,7 @@ namespace TaskbarLogiBattery
         void Tick()
         {
             DateTime now = DateTime.UtcNow;
+            PollBluetooth(now);
             if (rescanAt != DateTime.MinValue && now >= rescanAt)
             {
                 rescanAt = DateTime.MinValue;
@@ -110,6 +172,7 @@ namespace TaskbarLogiBattery
             }
             foreach (Source s in AllSources())
             {
+                if (stopping) return;
                 if (now < s.NextCheck) continue;
                 Check(s);
                 if (work.Count > 0) break;   // keep notifications snappy
@@ -160,6 +223,7 @@ namespace TaskbarLogiBattery
             Record r = RecordFor(s);
             r.Verified = true;
             LogiDevice d = r.Device;
+            r.Filter.Apply(b, d.Connected && d.Connection == s.Connection ? d.Battery : null);
             d.LastSeen = DateTime.UtcNow;
             if (!b.SameAs(d.Battery) || !d.Connected || d.Connection != s.Connection)
             {
@@ -196,7 +260,7 @@ namespace TaskbarLogiBattery
         // A device is connected while any of its sources is online (it may be on a cable and a receiver).
         void UpdateConnected(Record r)
         {
-            bool online = AllSources().Any(s => s.Online && s.DeviceId == r.Device.Id);
+            bool online = connectedBle.Contains(r.Device.Id) || AllSources().Any(s => s.Online && s.DeviceId == r.Device.Id);
             if (online)
             {
                 r.OfflineSince = null;
@@ -221,7 +285,7 @@ namespace TaskbarLogiBattery
         void Publish()
         {
             dirty = false;
-            var list = records.Values.Where(r => r.Verified).Select(r => r.Device.Clone())
+            var list = records.Values.Where(r => r.Verified && (bluetooth || r.Device.Connection != "Bluetooth LE")).Select(r => r.Device.Clone())
                 .OrderBy(d => d.Kind == DeviceKind.Headset ? 0 : d.Kind == DeviceKind.Keyboard ? 1 : d.Kind == DeviceKind.Mouse ? 2 : 3)
                 .ThenBy(d => d.Name).ToList();
             var h = Changed;
@@ -329,9 +393,8 @@ namespace TaskbarLogiBattery
         public void Dispose()
         {
             stopping = true;
-            work.CompleteAdding();
             if (worker.IsAlive) worker.Join(2000);
-            foreach (Endpoint e in endpoints.Values) e.Dispose();
+            // The worker owns the endpoints, including during a slow HID read.
         }
 
         // ===================================================================================
@@ -426,6 +489,7 @@ namespace TaskbarLogiBattery
 
             void OnNotification(byte[] r)
             {
+                if (r == null || r.Length < 4) return;
                 byte index = r[1];
                 HidppSource s = Sources.OfType<HidppSource>().FirstOrDefault(x => x.Index == index);
 
@@ -462,7 +526,7 @@ namespace TaskbarLogiBattery
                 }
                 if (s == null || !s.Ready || (r[3] & 0x0F) != 0) return;   // only events (software id 0)
 
-                if (r[2] == s.BatteryIndex && r.Length >= 8)
+                if (s.BatteryIndex != 0 && r[2] == s.BatteryIndex && r.Length >= 7)
                 {
                     BatteryReading b = s.Parse(r);
                     if (b != null)
@@ -472,7 +536,7 @@ namespace TaskbarLogiBattery
                         owner.Apply(s, b);
                     }
                 }
-                else if (r[2] == s.WirelessIndex)
+                else if (s.WirelessIndex != 0 && r[2] == s.WirelessIndex)
                 {
                     // 0x1D4B wireless device status: the device (re)connected.
                     s.Ready = false;
@@ -493,6 +557,24 @@ namespace TaskbarLogiBattery
             public byte BatteryIndex, WirelessIndex;
             ushort batteryFeature;
             bool socSupported = true;
+            byte legacyRegister;
+            BatteryReading legacySample;
+
+            bool TryLegacy()
+            {
+                if (!dev.Receiver || Index == 0xFF) return false;
+                foreach (byte register in new byte[] { 0x0D, 0x07 })
+                {
+                    var reply = Ep.Register(Index, 0x81, register, 750);
+                    legacySample = BatteryReading.Legacy(register, reply == null ? null : reply.Data);
+                    if (legacySample == null) continue;
+                    legacyRegister = register;
+                    if (string.IsNullOrWhiteSpace(Name)) Name = "Unifying #" + Index;
+                    Log.Write("HID++ 1.0 " + this + " register " + register.ToString("X2"));
+                    return true;
+                }
+                return false;
+            }
 
             public HidppSource(HidppDevice dev, byte index)
             {
@@ -522,8 +604,11 @@ namespace TaskbarLogiBattery
                 // A sleeping wireless device takes a second or two to wake up and answer; the receiver answers
                 // at once for an absent one, so the long timeout only costs time when it is needed.
                 HidppReply ping = Ep.Request(Index, 0, 1, 2500, 0, 0, 0x5A);
-                if (ping == null || !ping.Ok) return false;
-                if (ping[4] < 2) return false;   // HID++ 1.0 devices are not supported
+                legacyRegister = BatteryIndex = WirelessIndex = 0;
+                // INVALID_SUB_ID is the legacy reply to the 2.0 root ping.
+                if (ping == null) return Wpid != 0 && TryLegacy();
+                if (!ping.Ok) return ping.Error == 0x101 && TryLegacy();
+                if (ping[4] < 2) return TryLegacy();
 
                 try
                 {
@@ -617,6 +702,16 @@ namespace TaskbarLogiBattery
 
             public override BatteryReading Read()
             {
+                if (legacyRegister != 0)
+                {
+                    BatteryReading sample = legacySample;
+                    legacySample = null;
+                    if (sample != null) return sample;
+                    var reply = Ep.Register(Index, 0x81, legacyRegister, 1000);
+                    sample = BatteryReading.Legacy(legacyRegister, reply == null ? null : reply.Data);
+                    if (sample == null) Ready = false;
+                    return sample;
+                }
                 int function = batteryFeature == Feature.UnifiedBattery ? 1 : 0;
                 HidppReply r = Ep.Request(Index, BatteryIndex, function, 2500);
                 if (r == null) return null;
@@ -654,6 +749,8 @@ namespace TaskbarLogiBattery
                         break;
                     case Feature.BatteryVoltage:
                         b.Millivolts = (r[4] << 8) | r[5];
+                        if (b.Millivolts < 2500 || b.Millivolts > 4600) return null;
+                        b.Approximate = true;
                         b.Percent = BatteryReading.PercentFromVoltage(b.Millivolts);
                         if ((r[6] & 0x80) != 0)
                         {
@@ -663,7 +760,8 @@ namespace TaskbarLogiBattery
                         break;
                     case Feature.AdcMeasurement:
                         b.Millivolts = (r[4] << 8) | r[5];
-                        if (b.Millivolts < 1000) return null;   // headset off: the dongle reports a leftover few mV
+                        if (b.Millivolts < 2500 || b.Millivolts > 4600) return null;
+                        b.Approximate = true;
                         b.Percent = BatteryReading.PercentFromVoltage(b.Millivolts);
                         b.State = (r[6] & 0x08) != 0 ? ChargeState.Error : (r[6] & 0x04) != 0 ? ChargeState.Full
                                 : (r[6] & 0x02) != 0 ? ChargeState.Charging : ChargeState.Discharging;
@@ -750,14 +848,23 @@ namespace TaskbarLogiBattery
             {
                 string root = RegistryKey + @"\Devices\";
                 string alias;
+                int? threshold;
                 using (RegistryKey source = Registry.CurrentUser.OpenSubKey(root + from))
+                {
                     alias = source == null ? null : source.GetValue("Alias") as string;
+                    threshold = source == null ? null : source.GetValue("LowThreshold") as int?;
+                }
 
                 // A name explicitly chosen for the wireless device takes precedence.
-                if (!string.IsNullOrWhiteSpace(alias))
+                if (!string.IsNullOrWhiteSpace(alias) || threshold.HasValue)
                 {
                     using (RegistryKey target = Registry.CurrentUser.CreateSubKey(root + to))
-                        if (target.GetValue("Alias") == null) target.SetValue("Alias", alias);
+                    {
+                        if (!string.IsNullOrWhiteSpace(alias) && target.GetValue("Alias") == null)
+                            target.SetValue("Alias", alias);
+                        if (threshold.HasValue && target.GetValue("LowThreshold") == null)
+                            target.SetValue("LowThreshold", threshold.Value, RegistryValueKind.DWord);
+                    }
                 }
                 if (removeOld) DeleteRemembered(from);
             }

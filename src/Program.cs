@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     static class Program
     {
@@ -15,7 +15,7 @@ namespace TaskbarLogiBattery
         static int Main(string[] args)
         {
             // --probe: print what is found to the console (for bug reports).
-            if (args.Contains("--probe")) return Probe.Run();
+            if (args.Contains("--probe") || args.Contains("--diag")) return Probe.Run();
 
             Dev = args.Contains("--dev");
             if (Dev) Settings.Key = @"Software\TaskbarLogiBattery.Dev";

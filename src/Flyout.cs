@@ -5,14 +5,14 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // The panel that opens from the tray icon, styled like the Windows 11 taskbar flyouts:
     // one card per device with its battery, a footer with refresh and settings.
     class Flyout : Form
     {
         public Func<string, string> DisplayName = id => null;
-        public Func<int> LowThreshold = () => 20;
+        public Func<LogiDevice, int> LowThreshold = d => 20;
         public event Action RefreshClicked;
         public event Action<Point> SettingsClicked;
         public event Action<LogiDevice, Point> DeviceMenu;
@@ -36,7 +36,7 @@ namespace TaskbarLogiBattery
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
-            Text = "TaskbarLogiBattery";
+            Text = App.AppName;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             slide.Tick += (o, e) => SlideStep();
         }
@@ -187,7 +187,7 @@ namespace TaskbarLogiBattery
             cards.Clear();
 
             using (Font title = Theme.NewFont(Theme.TextFont, 14 * s, FontStyle.Bold))
-                TextRenderer.DrawText(g, L.T("Logitech devices", "Logitech cihazları", "Устройства Logitech"), title,
+                TextRenderer.DrawText(g, App.AppName + "  ·  " + L.T("Devices", "Cihazlar", "Устройства"), title,
                     new Rectangle(Px(Margin0 + 4), 0, Width - Px(2 * Margin0), Px(Header0)), Theme.Text,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
@@ -208,7 +208,7 @@ namespace TaskbarLogiBattery
         {
             Icons.DrawGlyph(g, "", 32 * s, new RectangleF(r.X, r.Y + Px(14), r.Width, Px(44)), Theme.TertiaryText);
             using (Font f = Theme.NewFont(Theme.TextFont, 14 * s, FontStyle.Bold))
-                TextRenderer.DrawText(g, L.T("No Logitech device found", "Logitech cihazı bulunamadı", "Устройства Logitech не найдены"), f,
+                TextRenderer.DrawText(g, L.T("No devices found", "Cihaz bulunamadı", "Устройства не найдены"), f,
                     new Rectangle(r.X, r.Y + Px(64), r.Width, Px(24)), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
             using (Font f = Theme.NewFont(Theme.TextFont, 12 * s))
                 TextRenderer.DrawText(g, L.T("Plug in the receiver and turn the device on.", "Alıcıyı tak ve cihazı aç.", "Подключите приёмник и включите устройство."), f,
@@ -226,7 +226,7 @@ namespace TaskbarLogiBattery
 
             bool on = d.Connected;
             BatteryReading bat = d.Battery;
-            bool low = on && bat != null && bat.State == ChargeState.Discharging && bat.Percent <= LowThreshold();
+            bool low = on && bat != null && bat.State == ChargeState.Discharging && bat.Percent <= LowThreshold(d);
             Color primary = on ? Theme.Text : Theme.TertiaryText;
 
             // Device glyph in a soft tile.
@@ -236,7 +236,7 @@ namespace TaskbarLogiBattery
             Icons.DrawGlyph(g, Theme.KindGlyph(d.Kind), 20 * s, tile, on ? Theme.Text : Theme.TertiaryText);
 
             int textX = tile.Right + Px(12);
-            int pctWidth = Px(64);
+            int pctWidth = Px(on && bat != null && bat.OnCharger ? 86 : 68);
             string name = DisplayName(d.Id) ?? d.Name ?? d.Id;
             using (Font f = Theme.NewFont(Theme.TextFont, 14 * s, FontStyle.Bold))
                 TextRenderer.DrawText(g, name, f, new Rectangle(textX, r.Y + Px(11), r.Right - textX - pctWidth - Px(8), Px(20)), primary,
@@ -282,8 +282,8 @@ namespace TaskbarLogiBattery
         {
             if (!d.Connected)
             {
-                string ago = L.Ago(d.LastSeen);
-                return L.T("Not connected", "Bağlı değil", "Не подключено") + (ago.Length > 0 ? " · " + L.T("seen ", "son görülme ", "последняя связь ") + ago : "");
+                string ago = d.LastSeen == DateTime.MinValue ? "" : d.LastSeen.ToLocalTime().ToString("dd.MM HH:mm");
+                return L.T("Offline", "Çevrimdışı", "Не в сети") + (ago.Length > 0 ? " · " + ago : "");
             }
             string state = null;
             BatteryReading b = d.Battery;
@@ -291,8 +291,8 @@ namespace TaskbarLogiBattery
             else if (b.State == ChargeState.Charging) state = L.T("Charging", "Şarj oluyor", "Заряжается");
             else if (b.State == ChargeState.Full) state = L.T("Fully charged", "Tam şarjlı", "Полностью заряжено");
             else if (b.State == ChargeState.Error) state = L.T("Charging problem", "Şarj sorunu", "Ошибка зарядки");
-            else if (b.Percent <= LowThreshold()) state = L.T("Low battery", "Pil zayıf", "Низкий заряд");
-            string link = d.Connection == "USB" ? L.T("Wired", "Kablolu", "По кабелю") :
+            else if (b.Percent <= LowThreshold(d)) state = L.T("Low battery", "Pil zayıf", "Низкий заряд");
+            string link = d.Connection == "USB" ? "USB" :
                 d.Connection == "Receiver" ? L.T("Receiver", "Alıcı", "Приёмник") : d.Connection;
             if (string.IsNullOrEmpty(link)) return state ?? L.T("Connected", "Bağlı", "Подключено");
             return state == null ? link : link + " · " + state;

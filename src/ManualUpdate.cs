@@ -5,15 +5,15 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // No timers or startup checks. Only the Updates menu initiates network access.
     internal sealed class ManualUpdate
     {
-        const string Repository = "DanielFadeeev/TaskbarLogiBattery";
+        const string Repository = "DanielFadeeev/BattDockLogi";
         const string Api = "https://api.github.com/repos/" + Repository + "/releases/latest";
         public const string Releases = "https://github.com/" + Repository + "/releases";
-        const string Binary = "TaskbarLogiBattery.exe";
+        const string Binary = "BattDockLogi.exe";
         const int MaxBytes = 16 * 1024 * 1024;
 
         public static readonly Version Current = typeof(ManualUpdate).Assembly.GetName().Version;
@@ -83,7 +83,7 @@ namespace TaskbarLogiBattery
             for (int hop = 0; hop < 2; hop++)
             {
                 var request = (HttpWebRequest)WebRequest.Create(address);
-                request.UserAgent = "TaskbarLogiBattery/" + Current.ToString(3);
+                request.UserAgent = "BattDockLogi/" + Current.ToString(3);
                 request.AllowAutoRedirect = false;
                 request.Timeout = request.ReadWriteTimeout = 20000;
                 using (var response = (HttpWebResponse)request.GetResponse())
@@ -141,7 +141,7 @@ namespace TaskbarLogiBattery
                 using (var file = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     file.Write(bytes, 0, bytes.Length);
                 AssemblyName candidate = AssemblyName.GetAssemblyName(staged);
-                if (candidate.Name != "TaskbarLogiBattery" || candidate.Version != Version)
+                if (candidate.Name != "BattDockLogi" || candidate.Version != Version)
                     throw new InvalidDataException();
 
                 // Windows permits renaming a running executable. Keep the previous copy for recovery.

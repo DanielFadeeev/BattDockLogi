@@ -8,13 +8,13 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // The app: an invisible window that owns the tray icon(s), the flyout, the menu and the notifications.
     class App : Form
     {
-        public const string AppName = "TaskbarLogiBattery";
-        public const string WindowTitle = "TaskbarLogiBattery.Main";
+        public const string AppName = "BattDockLogi";
+        public const string WindowTitle = AppName + ".Main";
         public const int ShowFlyoutMessage = 0x8000 + 0x43;   // sent by a second instance
         const uint MainIconId = 1;
 
@@ -64,7 +64,7 @@ namespace TaskbarLogiBattery
             };
 
             flyout.DisplayName = id => Settings.Alias(id);
-            flyout.LowThreshold = () => settings.LowThreshold;
+            flyout.LowThreshold = Threshold;
             flyout.RefreshClicked += () => manager.RefreshNow();
             flyout.SettingsClicked += p => ShowMenu(p, true);
             flyout.DeviceMenu += (d, p) => ShowDeviceMenu(d, p);
@@ -82,6 +82,7 @@ namespace TaskbarLogiBattery
             mainIcon = NewIcon(MainIconId);
             SyncWidget();
             UpdateIcons(true);
+            manager.SetBluetooth(settings.BluetoothLE);
             manager.Start();
             timer.Start();
         }
@@ -116,8 +117,14 @@ namespace TaskbarLogiBattery
 
         string NameOf(LogiDevice d) { return Settings.Alias(d.Id) ?? d.Name ?? d.Id; }
 
+        int Threshold(LogiDevice device)
+        {
+            return device.LowThreshold > 0 ? device.LowThreshold : settings.LowThreshold;
+        }
+
         void OnDevices(List<LogiDevice> list)
         {
+            foreach (LogiDevice device in list) device.LowThreshold = Settings.Threshold(device.Id);
             devices = list;
             bool startup = DateTime.UtcNow - started < TimeSpan.FromSeconds(20);
             foreach (LogiDevice d in list)
@@ -141,7 +148,7 @@ namespace TaskbarLogiBattery
                 if (!d.Connected || b == null) continue;
                 if (b.State == ChargeState.Discharging)
                 {
-                    if (b.Percent <= settings.LowThreshold && !w.LowSent)
+                    if (b.Percent <= Threshold(d) && !w.LowSent)
                     {
                         w.LowSent = true;
                         if (settings.NotifyLow && b.Percent > 5) Announce(d, Event.Low);
@@ -152,7 +159,7 @@ namespace TaskbarLogiBattery
                         if (settings.NotifyLow) Announce(d, Event.Critical);
                     }
                 }
-                if (b.OnCharger || b.Percent > settings.LowThreshold + 3) w.LowSent = w.CriticalSent = false;
+                if (b.OnCharger || b.Percent > Threshold(d) + 3) w.LowSent = w.CriticalSent = false;
                 if (b.State == ChargeState.Charging) w.SawCharging = true;
                 if (b.State == ChargeState.Full && w.SawCharging && !w.FullSent)
                 {
@@ -205,7 +212,7 @@ namespace TaskbarLogiBattery
             TrayIcon t;
             if (!deviceIcons.TryGetValue(d.Id, out t)) t = deviceIcons.Count > 0 ? deviceIcons.Values.First() : mainIcon;
             if (t == null) return;
-            t.Notify(title, text, Icons.Notification(LargeIconSize(), d.Kind, warning), warning);
+            t.Notify(AppName + " · " + title, text, Icons.Notification(LargeIconSize(), d.Kind, warning), warning);
         }
 
         // --- tray icons ---
@@ -277,13 +284,13 @@ namespace TaskbarLogiBattery
             if (d == null || !d.Connected || d.Battery == null)
                 return Icons.Tray(size, style, -1, ChargeState.Discharging, false, d != null ? d.Kind : DeviceKind.Other);
             BatteryReading b = d.Battery;
-            return Icons.Tray(size, style, b.Percent, b.State, b.Percent <= settings.LowThreshold, d.Kind);
+            return Icons.Tray(size, style, b.Percent, b.State, b.Percent <= Threshold(d), d.Kind);
         }
 
         string Tooltip(List<LogiDevice> list)
         {
-            if (list.Count == 0) return L.T("No Logitech device found", "Logitech cihazı bulunamadı", "Устройства Logitech не найдены");
-            var lines = new List<string>();
+            if (list.Count == 0) return AppName + " · " + L.T("No devices", "Cihaz yok", "Нет устройств");
+            var lines = new List<string> { AppName };
             foreach (LogiDevice d in list)
             {
                 string line = NameOf(d) + ": ";
@@ -390,7 +397,7 @@ namespace TaskbarLogiBattery
             {
                 Kind = d.Kind,
                 Percent = d.Battery != null ? d.Battery.Percent : -1,
-                Low = d.Battery != null && d.Battery.Percent <= settings.LowThreshold,
+                Low = d.Battery != null && d.Battery.Percent <= Threshold(d),
                 Charging = d.Battery != null && d.Battery.State == ChargeState.Charging
             }).ToList();
             widget.SetItems(items, Tooltip(visible));
@@ -493,8 +500,8 @@ namespace TaskbarLogiBattery
             }
             if (devices.Count == 0) devs.DropDownItems.Add(new ToolStripMenuItem(L.T("No devices yet", "Henüz cihaz yok", "Пока нет устройств")) { Enabled = false });
 
-            var language = new ToolStripMenuItem(L.T("Language / Dil", "Dil / Language", "Язык"));
-            language.DropDownItems.Add(Choice(L.T("Windows language", "Windows dili", "Язык Windows"), settings.Language == 0, () => SetLanguage(0)));
+            var language = new ToolStripMenuItem(L.T("Language", "Dil", "Язык"));
+            language.DropDownItems.Add(Choice(L.T("Auto (Windows)", "Otomatik (Windows)", "Авто (Windows)"), settings.Language == 0, () => SetLanguage(0)));
             language.DropDownItems.Add(Choice("Türkçe", settings.Language == 1, () => SetLanguage(1)));
             language.DropDownItems.Add(Choice("English", settings.Language == 2, () => SetLanguage(2)));
             language.DropDownItems.Add(Choice("Русский", settings.Language == 3, () => SetLanguage(3)));
@@ -527,13 +534,15 @@ namespace TaskbarLogiBattery
             menu.Items.Add(notify);
             menu.Items.Add(rate);
             menu.Items.Add(devs);
+            menu.Items.Add(Toggle(L.T("Bluetooth LE battery", "Bluetooth LE pili", "Заряд Bluetooth LE"),
+                settings.BluetoothLE, v => { settings.BluetoothLE = v; manager.SetBluetooth(v); }));
             menu.Items.Add(language);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Toggle(L.T("Start with Windows", "Windows ile başlat", "Запускать вместе с Windows"), Autostart.IsEnabled(), v => Autostart.Set(v)));
             menu.Items.Add(new ToolStripMenuItem(L.T("Refresh now", "Şimdi yenile", "Обновить сейчас"), null, (s, e) => manager.RefreshNow()));
             menu.Items.Add(about);
             menu.Items.Add(new ToolStripMenuItem(
-                L.T("About and license", "Hakkında ve lisans", "О программе и лицензия"),
+                L.T("About ", "Hakkında · ", "О программе ") + AppName,
                 null, (s, e) => ShowLicense()));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem(L.T("Exit", "Çıkış", "Выход"), null, (s, e) => Close()));
@@ -544,6 +553,17 @@ namespace TaskbarLogiBattery
             string id = d.Id;
             items.Add(new ToolStripMenuItem(L.T("Rename…", "Yeniden adlandır…", "Переименовать…"), null, (s, e) => Rename(d)));
             items.Add(Toggle(L.T("Show on the tray icon", "Simgede göster", "Показывать на значке в трее"), settings.TrayDevice == id, v => settings.TrayDevice = v ? id : ""));
+            var threshold = new ToolStripMenuItem(L.T("Low battery alert", "Düşük pil uyarısı", "Порог предупреждения"));
+            foreach (int level in new[] { 0, 5, 10, 15, 20, 25, 30, 40, 50 })
+            {
+                string label = level == 0 ? L.T("Default", "Varsayılan", "Общий") + " (" + L.Pct(settings.LowThreshold) + ")" : L.Pct(level);
+                threshold.DropDownItems.Add(Choice(label, d.LowThreshold == level, () =>
+                {
+                    Settings.SetThreshold(id, level);
+                    OnDevices(devices);
+                }));
+            }
+            items.Add(threshold);
             items.Add(Toggle(L.T("Hide", "Gizle", "Скрыть"), settings.IsHidden(id), v => settings.SetHidden(id, v)));
             items.Add(new ToolStripMenuItem(L.T("Forget", "Unut", "Забыть устройство"), null, (s, e) => manager.Forget(id)) { Enabled = !d.Connected });
         }
@@ -574,7 +594,7 @@ namespace TaskbarLogiBattery
         void TestNotification()
         {
             LogiDevice d = VisibleDevices.FirstOrDefault() ?? new LogiDevice { Id = "test", Name = "Logitech", Kind = DeviceKind.Mouse, Battery = new BatteryReading { Percent = 15 } };
-            Announce(d, d.Battery != null && d.Battery.Percent <= settings.LowThreshold ? Event.Low : Event.Connected);
+            Announce(d, d.Battery != null && d.Battery.Percent <= Threshold(d) ? Event.Low : Event.Connected);
         }
 
         void SetLanguage(int language)
@@ -644,9 +664,9 @@ namespace TaskbarLogiBattery
         {
             using (var reader = new System.IO.StreamReader(typeof(App).Assembly.GetManifestResourceStream("LICENSE")))
             {
-                string credit = L.T("Independent edition by DanielFadeeev. Based on the work of Batuhan Becel.",
-                    "DanielFadeeev bağımsız sürümü. Batuhan Becel'in çalışmasına dayanmaktadır.",
-                    "Независимая версия DanielFadeeev на основе проекта Batuhan Becel.");
+                string credit = L.T("Author and maintainer", "Yazar ve geliştirici", "Автор и сопровождающий версии") +
+                    " — DanielFadeeev\r\nBased on TaskbarLogiBattery (MIT License) by batuhanbecel\r\n\r\n" +
+                    "Not affiliated with Logitech. Logitech, G HUB, Logi Options+, LIGHTSPEED, Unifying, and Bolt are trademarks of Logitech.";
                 MessageBox.Show(credit + "\r\n\r\n" + reader.ReadToEnd(), AppName + " " + VersionText);
             }
         }

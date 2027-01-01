@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // One HID top-level collection as Windows exposes it (\\?\hid#vid_046d&pid_c547&mi_02&col02#...).
     class HidInfo

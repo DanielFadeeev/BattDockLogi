@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // Gives a ContextMenuStrip the look of a Windows 11 menu: rounded corners and border from DWM,
     // light/dark colours, rounded hover highlight, roomier items and Fluent icon glyphs.

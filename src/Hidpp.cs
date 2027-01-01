@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // A reply to a HID++ request: Data holds the report (index 4 onwards are the parameters), or Error is set.
     class HidppReply

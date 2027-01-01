@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
     // A notification-area icon on Shell_NotifyIcon directly (NotifyIcon caps tooltips at 63 characters,
     // has no large-icon notifications and does not report where the icon is).

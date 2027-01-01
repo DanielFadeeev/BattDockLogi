@@ -1,9 +1,9 @@
 using System;
 using System.IO;
 
-namespace TaskbarLogiBattery
+namespace BattDockLogi
 {
-    // Optional diagnostic log (%LOCALAPPDATA%\TaskbarLogiBattery\log.txt), off unless enabled from the menu.
+    // Optional diagnostic log (%LOCALAPPDATA%\BattDockLogi\log.txt), off unless enabled from the menu.
     static class Log
     {
         public static bool Enabled;
@@ -15,7 +15,7 @@ namespace TaskbarLogiBattery
             get
             {
                 return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "TaskbarLogiBattery", "log.txt");
+                    App.AppName, "log.txt");
             }
         }
 
